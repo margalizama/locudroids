@@ -72,6 +72,10 @@ dependencies {
     // Detección de actividad (bici / vehículo) y ubicación para los avisos de tráfico.
     implementation("com.google.android.gms:play-services-location:21.3.0")
 
+    // Música en red: listar servidores WebDAV / web (OkHttp) y FTP (commons-net).
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("commons-net:commons-net:3.11.1")
+
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-guava:1.9.0")
 

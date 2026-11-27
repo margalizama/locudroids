@@ -13,6 +13,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.locudroids.app.data.AppData
@@ -48,6 +49,7 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
 
         val player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(NetDataSources.factory(this)))
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -149,7 +151,7 @@ class PlaybackService : MediaSessionService() {
         try {
             val saved = data.session.load()
             if (saved != null && player.mediaItemCount == 0) {
-                val byPath = MusicLibrary.scan(applicationContext).associateBy { it.path }
+                val byPath = (MusicLibrary.scan(applicationContext) + data.net.allNow()).associateBy { it.path }
                 val resolved = SessionStore.resolve(saved, byPath)
                 // Si mientras tanto el usuario eligió otra cosa, no se pisa.
                 if (resolved != null && player.mediaItemCount == 0) {

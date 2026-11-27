@@ -34,7 +34,11 @@ import com.locudroids.app.player.DjBus
 import com.locudroids.app.player.PlaybackService
 import com.locudroids.app.player.VoiceDirector
 import com.locudroids.app.player.VoiceSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
+import com.locudroids.app.data.NetSource
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -63,6 +67,9 @@ data class PlaybackUi(
 
 enum class MixOrder { SIMILAR, UP, DOWN }
 
+/** Estado de la búsqueda de música en un servidor: [sourceId] != null mientras trabaja. */
+data class NetScanState(val sourceId: String? = null, val found: Int = 0, val message: String? = null)
+
 private const val MIX_LIMIT = 60
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -73,10 +80,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         .map<DjSettings, DjSettings?> { it }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    private val _songs = MutableStateFlow<List<Song>>(emptyList())
-    val songs: StateFlow<List<Song>> = _songs.asStateFlow()
-
     private val data = AppData.get(app)
+
+    /** Canciones del teléfono. */
+    private val _localSongs = MutableStateFlow<List<Song>>(emptyList())
+
+    /** Todas las canciones: las del teléfono y las de los servidores de red. */
+    val songs: StateFlow<List<Song>> = combine(_localSongs, data.net.songs) { local, net -> local + net }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    private val _songs: StateFlow<List<Song>> get() = songs
 
     val playlists: StateFlow<List<Playlist>> = data.playlists.lists
     val stats: StateFlow<Map<String, SongStat>> = data.stats.stats
@@ -101,7 +113,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _browsePath = MutableStateFlow<String?>(null)
 
     /** Carpeta que se está viendo en el explorador. */
-    val browser: StateFlow<BrowserState> = combine(_songs, _browsePath) { songs, path ->
+    val browser: StateFlow<BrowserState> = combine(_localSongs, _browsePath) { songs, path ->
         Folders.build(songs, path)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, BrowserState())
 
@@ -196,21 +208,113 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun loadLibrary() {
         viewModelScope.launch {
-            _songs.value = MusicLibrary.scan(getApplication())
+            _localSongs.value = MusicLibrary.scan(getApplication())
             val s = settingsRepo.current()
-            if (s.autoAnalyze && _songs.value.isNotEmpty()) data.analyzer.start(_songs.value, s)
+            if (s.autoAnalyze && _localSongs.value.isNotEmpty()) data.analyzer.start(_localSongs.value, s)
         }
+    }
+
+    // ---------------------------------------------------------------- música en red
+
+    val netSources: StateFlow<List<NetSource>> = data.netSources.sources
+
+    private val _netScan = MutableStateFlow(NetScanState())
+    val netScan: StateFlow<NetScanState> = _netScan.asStateFlow()
+
+    private val _netSelected = MutableStateFlow<String?>(null)
+    private val _netPath = MutableStateFlow<String?>(null)
+
+    /** Servidor que se está viendo (el elegido, o el primero). */
+    val netSelected: StateFlow<String?> = combine(data.netSources.sources, _netSelected) { sources, sel ->
+        sources.firstOrNull { it.id == sel }?.id ?: sources.firstOrNull()?.id
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** Carpeta que se está viendo del servidor elegido. */
+    val netBrowser: StateFlow<BrowserState> =
+        combine(data.net.songs, netSelected, _netPath, data.netSources.sources) { all, sel, path, sources ->
+            val src = sources.firstOrNull { it.id == sel } ?: return@combine BrowserState()
+            val state = Folders.build(all.filter { it.path.startsWith("net://${src.id}/") }, path)
+            state.copy(
+                name = if (state.atRoot) src.name else state.name,
+                breadcrumb = state.breadcrumb.mapIndexed { i, c -> if (i == 0) c.copy(name = src.name) else c },
+            )
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, BrowserState())
+
+    fun selectNetSource(id: String) {
+        _netSelected.value = id
+        _netPath.value = null
+    }
+
+    fun openNetFolder(path: String) {
+        _netPath.value = path
+    }
+
+    fun upNetFolder() {
+        val state = netBrowser.value
+        if (!state.atRoot) _netPath.value = Folders.parentOf(state.path)
+    }
+
+    fun playNetFolder(path: String, shuffle: Boolean) {
+        val queue = songsUnder(path, data.net.songs.value)
+        if (queue.isEmpty()) return
+        playQueue(queue, if (shuffle) queue.indices.random() else 0, shuffle)
+    }
+
+    /** Guarda el servidor (nuevo o editado) y busca su música. */
+    fun saveNetSource(source: NetSource) {
+        data.netSources.upsert(source)
+        _netSelected.value = source.id
+        _netPath.value = null
+        scanNet(source.id)
+    }
+
+    fun removeNetSource(id: String) {
+        data.netSources.remove(id)
+        data.net.remove(id)
+        if (_netSelected.value == id) {
+            _netSelected.value = null
+            _netPath.value = null
+        }
+    }
+
+    /** Recorre el servidor y actualiza su lista de canciones. */
+    fun scanNet(id: String) {
+        val source = data.netSources.get(id) ?: return
+        if (_netScan.value.sourceId != null) return
+        _netScan.value = NetScanState(sourceId = id, message = "Buscando música…")
+        viewModelScope.launch {
+            try {
+                val found = withContext(Dispatchers.IO) {
+                    data.scanner.scan(source, alive = { isActive }) { n -> _netScan.update { it.copy(found = n) } }
+                }
+                data.net.replace(id, found)
+                _netScan.value = NetScanState(
+                    message = if (found.isEmpty()) "Conecté, pero no encontré música en esa dirección." else "${found.size} canciones encontradas.",
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _netScan.value = NetScanState(message = netError(e))
+            }
+        }
+    }
+
+    private fun netError(e: Exception): String = when (e) {
+        is java.net.UnknownHostException -> "No encuentro ese servidor. Revisa la dirección y que Tailscale esté conectado."
+        is java.net.SocketTimeoutException, is java.net.ConnectException, is java.net.NoRouteToHostException ->
+            "No pude conectar. ¿Está encendido el servidor y Tailscale conectado?"
+        else -> e.message?.take(160) ?: e.javaClass.simpleName
     }
 
     // ---------------------------------------------------------------- DJ por ánimo
 
     fun startAnalysis() {
-        viewModelScope.launch { data.analyzer.start(_songs.value, settingsRepo.current()) }
+        viewModelScope.launch { data.analyzer.start(_localSongs.value, settingsRepo.current()) }
     }
 
     fun stopAnalysis() = data.analyzer.stop()
 
-    fun pendingAnalysis(): Int = data.analyzer.pending(_songs.value)
+    fun pendingAnalysis(): Int = data.analyzer.pending(_localSongs.value)
 
     /** Arma una mezcla con las canciones de un ánimo: parecidas entre sí, o subiendo / bajando la energía. */
     fun playMood(mood: String, order: MixOrder) {
@@ -258,9 +362,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Canciones de una carpeta y todas sus subcarpetas. */
-    private fun songsUnder(path: String): List<Song> {
+    private fun songsUnder(path: String, from: List<Song> = _songs.value): List<Song> {
         val prefix = "$path/"
-        return _songs.value
+        return from
             .filter { it.folder == path || it.folder.startsWith(prefix) }
             .sortedBy { it.path.lowercase() }
     }
@@ -286,7 +390,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun togglePlay() {
         val c = controller ?: return
         when {
-            c.mediaItemCount == 0 -> playQueue(_songs.value, 0)
+            c.mediaItemCount == 0 -> playQueue(_localSongs.value.ifEmpty { _songs.value }, 0)
             c.playWhenReady -> c.pause()
             else -> c.play()
         }

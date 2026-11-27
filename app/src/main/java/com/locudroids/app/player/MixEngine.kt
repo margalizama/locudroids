@@ -8,7 +8,9 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.locudroids.app.ai.AudioAnalyzer
 import com.locudroids.app.ai.BeatMatch
 import com.locudroids.app.data.AudioDecoder
@@ -36,6 +38,7 @@ import kotlin.math.sin
  * Con "mezcla con ritmo" la que entra se acelera o frena un poco al tempo de la que sale y un lazo de fase
  * (pequeños ajustes de velocidad) alinea los golpes. Es experimental: si no se pudo medir el ritmo, hace un fundido normal.
  */
+@OptIn(UnstableApi::class)
 class MixEngine(
     private val context: Context,
     private val main: ExoPlayer,
@@ -157,6 +160,7 @@ class MixEngine(
     private fun ensureTail(): ExoPlayer {
         tail?.let { return it }
         val t = ExoPlayer.Builder(context)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(NetDataSources.factory(context)))
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
                 /* handleAudioFocus = */ false,
@@ -180,6 +184,9 @@ class MixEngine(
         try {
             val outUri = item.localConfiguration?.uri ?: return
             val inUri = next.localConfiguration?.uri ?: return
+            // El análisis de ritmo solo lee archivos del teléfono; con canciones de red la mezcla es un fundido normal.
+            if (outUri.scheme != "content" && outUri.scheme != "file") return
+            if (inUri.scheme != "content" && inUri.scheme != "file") return
             val result = withContext(Dispatchers.Default) {
                 val outStart = (duration - fade - 32_000L).coerceAtLeast(0L)
                 val outAudio = AudioDecoder.decode(context, outUri, outStart, 30_000L) ?: return@withContext null

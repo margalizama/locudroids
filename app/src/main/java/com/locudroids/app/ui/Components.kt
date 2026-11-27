@@ -171,7 +171,7 @@ fun SongRow(
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    detail ?: formatTime(song.durationMs),
+                    detail ?: if (song.durationMs > 0) formatTime(song.durationMs) else "",
                     fontFamily = FontFamily.Monospace,
                     fontSize = 12.sp,
                     color = Tech.TextDim,

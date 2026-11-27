@@ -22,8 +22,12 @@ data class Song(
     val path: String,
     /** Carpeta que contiene al archivo. */
     val folder: String,
+    /** Dirección para reproducir si la canción está en un servidor de red (http, https o ftp); null si es del teléfono. */
+    val remote: String? = null,
 ) {
-    val uri: Uri get() = MusicLibrary.uriFor(id)
+    val isRemote: Boolean get() = remote != null
+
+    val uri: Uri get() = remote?.let { Uri.parse(it) } ?: MusicLibrary.uriFor(id)
 
     fun toMediaItem(): MediaItem = MediaItem.Builder()
         .setMediaId(id.toString())

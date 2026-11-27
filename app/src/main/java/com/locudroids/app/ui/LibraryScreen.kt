@@ -60,9 +60,11 @@ fun LibraryScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val songs by vm.songs.collectAsStateWithLifecycle()
     val browser by vm.browser.collectAsStateWithLifecycle()
+    val netBrowser by vm.netBrowser.collectAsStateWithLifecycle()
 
     // Atrás = subir una carpeta (si no se está en la raíz).
     BackHandler(enabled = tab == 0 && !browser.atRoot) { vm.upFolder() }
+    BackHandler(enabled = tab == 5 && !netBrowser.atRoot) { vm.upNetFolder() }
 
     Column(modifier.fillMaxSize()) {
         Text(
@@ -80,7 +82,7 @@ fun LibraryScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
             edgePadding = 8.dp,
             divider = {},
         ) {
-            listOf("CARPETAS", "TODAS", "LISTAS", "TOP", "ÁNIMO").forEachIndexed { index, label ->
+            listOf("CARPETAS", "TODAS", "LISTAS", "TOP", "ÁNIMO", "RED").forEachIndexed { index, label ->
                 Tab(
                     selected = tab == index,
                     onClick = { tab = index },
@@ -92,14 +94,20 @@ fun LibraryScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
         addFor?.let { AddToListDialog(vm, it, onDismiss = { addFor = null }) }
         val actionsFor: (Song) -> List<SongAction> = { song -> songActions(vm, song) { addFor = it } }
 
-        if (songs.isEmpty()) {
+        if (tab == 5) {
+            NetTab(vm, netBrowser, ui.mediaId, actionsFor, Modifier.fillMaxSize())
+        } else if (songs.isEmpty()) {
             Text(
-                "No encontré MP3 en este teléfono.",
+                "No encontré música. Si es del teléfono, revisa el permiso; si es de un servidor, agrégalo en la pestaña RED.",
                 modifier = Modifier.padding(24.dp),
                 color = Tech.TextDim,
             )
         } else when (tab) {
-            0 -> FoldersTab(vm, browser, ui.mediaId, actionsFor, Modifier.fillMaxSize())
+            0 -> FoldersTab(
+                vm, browser, ui.mediaId, actionsFor,
+                onUp = vm::upFolder, onOpen = vm::openFolder, onPlayFolder = vm::playFolder,
+                modifier = Modifier.fillMaxSize(),
+            )
             1 -> AllSongsTab(vm, songs, ui.mediaId, actionsFor, Modifier.fillMaxSize())
             2 -> PlaylistsTab(vm, ui.mediaId, onAddToList = { addFor = it }, modifier = Modifier.fillMaxSize())
             3 -> TopTab(vm, ui.mediaId, onAddToList = { addFor = it }, modifier = Modifier.fillMaxSize())
@@ -109,11 +117,14 @@ fun LibraryScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun FoldersTab(
+internal fun FoldersTab(
     vm: MainViewModel,
     browser: BrowserState,
     currentId: String?,
     actionsFor: (Song) -> List<SongAction>,
+    onUp: () -> Unit,
+    onOpen: (String) -> Unit,
+    onPlayFolder: (String, Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier) {
@@ -125,7 +136,7 @@ private fun FoldersTab(
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (!browser.atRoot) {
-                        IconButton(onClick = { vm.upFolder() }) {
+                        IconButton(onClick = onUp) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = "Subir una carpeta",
@@ -156,14 +167,14 @@ private fun FoldersTab(
                             fontFamily = FontFamily.Monospace,
                             fontSize = 12.sp,
                             color = if (index == browser.breadcrumb.lastIndex) Tech.Cyan else Tech.TextDim,
-                            modifier = Modifier.clickable { vm.openFolder(crumb.path) },
+                            modifier = Modifier.clickable { onOpen(crumb.path) },
                         )
                     }
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
-                        onClick = { vm.playFolder(browser.path, shuffle = false) },
+                        onClick = { onPlayFolder(browser.path, false) },
                         enabled = browser.total > 0,
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(
@@ -175,7 +186,7 @@ private fun FoldersTab(
                         Text("  Reproducir")
                     }
                     OutlinedButton(
-                        onClick = { vm.playFolder(browser.path, shuffle = true) },
+                        onClick = { onPlayFolder(browser.path, true) },
                         enabled = browser.total > 0,
                         modifier = Modifier.weight(1f),
                     ) {
@@ -190,8 +201,8 @@ private fun FoldersTab(
             items(browser.folders, key = { it.path }) { folder ->
                 FolderRow(
                     folder = folder,
-                    onOpen = { vm.openFolder(folder.path) },
-                    onPlay = { vm.playFolder(folder.path, shuffle = false) },
+                    onOpen = { onOpen(folder.path) },
+                    onPlay = { onPlayFolder(folder.path, false) },
                 )
                 HorizontalDivider(color = Tech.GlassBorder)
             }
