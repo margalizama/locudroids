@@ -134,7 +134,7 @@ class ExternalDj(
         songs++
 
         val duration = md.getLong(MediaMetadata.METADATA_KEY_DURATION).takeIf { it > 0 }
-        val plan = CuePlanner.plan(s.level, songs, duration, prevHadOutro = false)
+        val plan = CuePlanner.plan(RideState.levelFor(s), songs, duration, prevHadOutro = false)
         if (Slot.INTRO !in plan.slots) return
 
         val album = md.getString(MediaMetadata.METADATA_KEY_ALBUM)?.trim()?.takeIf { it.isNotEmpty() }

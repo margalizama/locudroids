@@ -37,6 +37,8 @@ object Radio {
     private lateinit var appContext: Context
     private lateinit var speaker: FlashSpeaker
     private lateinit var externalDj: ExternalDj
+    private lateinit var rideMonitor: RideMonitor
+    private lateinit var traffic: TrafficWatcher
     private val recent = RecentSet(windowMs = 90_000L)
     private var variant = 0
 
@@ -51,17 +53,31 @@ object Radio {
         val data = AppData.get(appContext)
         speaker = FlashSpeaker(appContext, scope, data.voice) { settings }
         externalDj = ExternalDj(appContext, scope, { settings }, speaker)
+        RideState.restore(appContext)
+        rideMonitor = RideMonitor(appContext, scope) { settings }
+        traffic = TrafficWatcher(appContext, scope) { settings }
         val repo = SettingsRepository(appContext)
         scope.launch {
             repo.flow.collect {
                 settings = it
                 externalDj.refresh()
+                rideMonitor.refresh()
+                traffic.refresh()
             }
         }
     }
 
     fun refreshExternal() {
         if (started) externalDj.refresh()
+    }
+
+    /** Prueba de los avisos de tráfico desde Ajustes. */
+    fun testTraffic(onResult: (String) -> Unit) {
+        if (!started) {
+            onResult("La app aún está arrancando; inténtalo de nuevo.")
+            return
+        }
+        scope.launch { onResult(traffic.test()) }
     }
 
     /** Un aviso listo para leer (lo usan el tráfico y otras funciones). */
@@ -80,6 +96,7 @@ object Radio {
         if (!started) start(context)
         val s = settings
         if (!s.notifEnabled || !s.djEnabled) return
+        if (!RideState.allows(s, com.locudroids.app.ai.RideRules.MSG)) return
         val pkg = sbn.packageName
         if (pkg == context.packageName || pkg !in s.notifApps) return
 

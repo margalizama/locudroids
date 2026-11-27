@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.locudroids.app.ai.RideRules
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -67,6 +68,19 @@ data class DjSettings(
     val extEnabled: Boolean = false,
     val extApps: Set<String> = emptySet(),
 
+    /** Detectar bici/auto con la actividad del teléfono. */
+    val rideEnabled: Boolean = false,
+    /** -1 automático; si no, la posición de [com.locudroids.app.ai.RideProfile] elegida a mano. */
+    val rideManual: Int = -1,
+    /** Cascos o intercomunicadores de moto, como "dirección|nombre". */
+    val motoDevices: Set<String> = emptySet(),
+    val bikeRules: Int = RideRules.DEFAULT_BIKE,
+    val motoRules: Int = RideRules.DEFAULT_MOTO,
+    val carRules: Int = RideRules.DEFAULT_CAR,
+
+    val trafficEnabled: Boolean = false,
+    val tomtomKey: String = "",
+
     val announcers: List<Announcer> = Announcer.defaults(),
 ) {
     companion object {
@@ -109,6 +123,14 @@ class SettingsRepository(private val context: Context) {
         val notifUseGemini = booleanPreferencesKey("notif_use_gemini")
         val extEnabled = booleanPreferencesKey("ext_enabled")
         val extApps = stringSetPreferencesKey("ext_apps")
+        val rideEnabled = booleanPreferencesKey("ride_enabled")
+        val rideManual = intPreferencesKey("ride_manual")
+        val motoDevices = stringSetPreferencesKey("moto_devices")
+        val bikeRules = intPreferencesKey("bike_rules")
+        val motoRules = intPreferencesKey("moto_rules")
+        val carRules = intPreferencesKey("car_rules")
+        val trafficEnabled = booleanPreferencesKey("traffic_enabled")
+        val tomtomKey = stringPreferencesKey("tomtom_key")
 
         /** Ajuste de la versión anterior (1-3): se migra a [level]. */
         val legacyIntensity = intPreferencesKey("dj_intensity")
@@ -154,6 +176,14 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.notifUseGemini] = s.notifUseGemini
             prefs[Keys.extEnabled] = s.extEnabled
             prefs[Keys.extApps] = s.extApps
+            prefs[Keys.rideEnabled] = s.rideEnabled
+            prefs[Keys.rideManual] = s.rideManual
+            prefs[Keys.motoDevices] = s.motoDevices
+            prefs[Keys.bikeRules] = s.bikeRules
+            prefs[Keys.motoRules] = s.motoRules
+            prefs[Keys.carRules] = s.carRules
+            prefs[Keys.trafficEnabled] = s.trafficEnabled
+            prefs[Keys.tomtomKey] = s.tomtomKey
             s.announcers.take(ANNOUNCERS).forEachIndexed { i, a ->
                 prefs[Keys.announcerName[i]] = a.name
                 prefs[Keys.announcerVoice[i]] = a.voice
@@ -199,6 +229,14 @@ class SettingsRepository(private val context: Context) {
             notifUseGemini = this[Keys.notifUseGemini] ?: d.notifUseGemini,
             extEnabled = this[Keys.extEnabled] ?: d.extEnabled,
             extApps = this[Keys.extApps] ?: d.extApps,
+            rideEnabled = this[Keys.rideEnabled] ?: d.rideEnabled,
+            rideManual = (this[Keys.rideManual] ?: d.rideManual).coerceIn(-1, 3),
+            motoDevices = this[Keys.motoDevices] ?: d.motoDevices,
+            bikeRules = this[Keys.bikeRules] ?: d.bikeRules,
+            motoRules = this[Keys.motoRules] ?: d.motoRules,
+            carRules = this[Keys.carRules] ?: d.carRules,
+            trafficEnabled = this[Keys.trafficEnabled] ?: d.trafficEnabled,
+            tomtomKey = this[Keys.tomtomKey] ?: d.tomtomKey,
             announcers = d.announcers.mapIndexed { i, def ->
                 Announcer(
                     name = this[Keys.announcerName[i]] ?: def.name,

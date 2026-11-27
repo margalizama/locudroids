@@ -12,8 +12,8 @@ android {
         applicationId = "com.locudroids.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.5.0"
 
         // La voz local (sherpa-onnx) solo trae bibliotecas para estas arquitecturas.
         ndk {
@@ -68,6 +68,9 @@ dependencies {
     implementation("androidx.media3:media3-session:1.5.0")
 
     implementation("androidx.datastore:datastore-preferences:1.1.1")
+
+    // Detección de actividad (bici / vehículo) y ubicación para los avisos de tráfico.
+    implementation("com.google.android.gms:play-services-location:21.3.0")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-guava:1.9.0")

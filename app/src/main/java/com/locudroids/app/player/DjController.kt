@@ -158,7 +158,7 @@ class DjController(
         val p = ready ?: Prepared(
             item = item,
             nextId = next?.mediaId,
-            plan = CuePlanner.plan(s.level, n, durationOf(item), prevHadOutro),
+            plan = CuePlanner.plan(RideState.levelFor(s), n, durationOf(item), prevHadOutro),
         )
         cur = p
         if (ready == null) {
@@ -188,7 +188,7 @@ class DjController(
         val nextItem = itemAt(nextIdx) ?: return
         if (nextItem.mediaId == current.mediaId) return
         val plan = CuePlanner.plan(
-            level = s.level,
+            level = RideState.levelFor(s),
             n = nextN,
             durationMs = durationOf(nextItem),
             prevHadOutro = Slot.OUTRO in current.plan.slots,

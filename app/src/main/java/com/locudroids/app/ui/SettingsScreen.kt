@@ -55,6 +55,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.locudroids.app.ai.Levels
+import com.locudroids.app.ai.RideRules
+import com.locudroids.app.player.Radio
+import com.locudroids.app.player.RideState
 import com.locudroids.app.ai.LocalVoices
 import com.locudroids.app.data.Announcer
 import com.locudroids.app.data.DjSettings
@@ -341,6 +344,176 @@ private fun NotificationsSection(draft: DjSettings, edit: ((DjSettings) -> DjSet
 }
 
 @Composable
+private fun RuleChecks(title: String, rules: Int, onChange: (Int) -> Unit) {
+    Text(title, color = Tech.TextMain, fontWeight = FontWeight.Bold)
+    listOf(
+        RideRules.MSG to "Leer mensajes",
+        RideRules.TRAFFIC to "Avisos de tráfico",
+        RideRules.SHORT to "Locutor breve (máximo nivel Suave)",
+    ).forEach { (bit, label) ->
+        val on = RideRules.has(rules, bit)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable { onChange(RideRules.toggle(rules, bit, !on)) },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(checked = on, onCheckedChange = null)
+            Text("  $label", color = Tech.TextMain, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+@Composable
+private fun RideModePicker(current: Int, onSelect: (Int) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val options = listOf(-1 to "Automático", 0 to "Ninguno", 1 to "Bici", 2 to "Moto", 3 to "Auto")
+    Box {
+        OutlinedButton(onClick = { expanded = true }) {
+            Text("Modo: ${options.firstOrNull { it.first == current }?.second ?: "Automático"}")
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { (value, label) ->
+                DropdownMenuItem(text = { Text(label) }, onClick = {
+                    onSelect(value)
+                    expanded = false
+                })
+            }
+        }
+    }
+}
+
+@Composable
+private fun RideSection(draft: DjSettings, edit: ((DjSettings) -> DjSettings) -> Unit) {
+    val context = LocalContext.current
+    fun granted(permission: String) =
+        ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+    fun activityOk() = Build.VERSION.SDK_INT < 29 || granted(Manifest.permission.ACTIVITY_RECOGNITION)
+    fun locationOk() = granted(Manifest.permission.ACCESS_FINE_LOCATION) || granted(Manifest.permission.ACCESS_COARSE_LOCATION)
+    fun backgroundOk() = Build.VERSION.SDK_INT < 29 || granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+    fun btOk() = Build.VERSION.SDK_INT < 31 || granted(Manifest.permission.BLUETOOTH_CONNECT)
+
+    var activityGranted by remember { mutableStateOf(activityOk()) }
+    var locationGranted by remember { mutableStateOf(locationOk()) }
+    var backgroundGranted by remember { mutableStateOf(backgroundOk()) }
+    var btGranted by remember { mutableStateOf(btOk()) }
+    LifecycleResumeEffect(Unit) {
+        activityGranted = activityOk()
+        locationGranted = locationOk()
+        backgroundGranted = backgroundOk()
+        btGranted = btOk()
+        onPauseOrDispose { }
+    }
+    val activityLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { activityGranted = it }
+    val locationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        locationGranted = locationOk()
+    }
+    val backgroundLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { backgroundGranted = it }
+    val btLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { btGranted = it }
+
+    val profile by RideState.profile.collectAsStateWithLifecycle()
+    var testResult by remember { mutableStateOf<String?>(null) }
+
+    val bonded: List<Pair<String, String>> = if (btGranted) {
+        try {
+            val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+            adapter?.bondedDevices?.map { it.address to (it.name ?: it.address) }?.sortedBy { it.second.lowercase() }.orEmpty()
+        } catch (e: SecurityException) {
+            emptyList()
+        }
+    } else {
+        emptyList()
+    }
+
+    SectionCard("MODO RUTA (BICI, MOTO, AUTO)") {
+        Text(
+            "Ahora: ${profile.label}. En cada modo eliges qué avisos se dan. El modo se detecta solo, o lo fijas a mano.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Tech.TextDim,
+        )
+        RideModePicker(draft.rideManual) { v -> edit { it.copy(rideManual = v) } }
+
+        SwitchRow(
+            "Detectar bici y vehículo",
+            "Usa la detección de actividad de Google. Distingue bici de vehículo, pero no moto de auto: para la moto elige abajo el casco",
+            draft.rideEnabled,
+        ) { v -> edit { it.copy(rideEnabled = v) } }
+        if (draft.rideEnabled && !activityGranted) {
+            OutlinedButton(onClick = { activityLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION) }) {
+                Text("Dar permiso de actividad física")
+            }
+        }
+
+        Text("Casco o intercomunicador de moto", color = Tech.TextMain)
+        if (!btGranted) {
+            OutlinedButton(onClick = { btLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT) }) { Text("Dar permiso de Bluetooth") }
+        } else if (bonded.isEmpty()) {
+            Text("No hay dispositivos emparejados.", style = MaterialTheme.typography.bodySmall, color = Tech.TextDim)
+        }
+        bonded.forEach { (address, name) ->
+            val checked = draft.motoDevices.any { it.substringBefore('|') == address }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        edit { st ->
+                            val without = st.motoDevices.filterNot { it.substringBefore('|') == address }.toSet()
+                            st.copy(motoDevices = if (checked) without else without + "$address|$name")
+                        }
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = checked, onCheckedChange = null)
+                Text("  $name", color = Tech.TextMain)
+            }
+        }
+
+        HorizontalDivider(color = Tech.GlassBorder)
+        RuleChecks("Bici", draft.bikeRules) { v -> edit { it.copy(bikeRules = v) } }
+        RuleChecks("Moto", draft.motoRules) { v -> edit { it.copy(motoRules = v) } }
+        RuleChecks("Auto", draft.carRules) { v -> edit { it.copy(carRules = v) } }
+
+        HorizontalDivider(color = Tech.GlassBorder)
+        SwitchRow(
+            "Avisos de tráfico",
+            "Accidentes, cierres y clima peligroso cerca y por delante, con datos de TomTom",
+            draft.trafficEnabled,
+        ) { v -> edit { it.copy(trafficEnabled = v) } }
+        if (draft.trafficEnabled) {
+            OutlinedTextField(
+                value = draft.tomtomKey,
+                onValueChange = { v -> edit { it.copy(tomtomKey = v.trim()) } },
+                label = { Text("Clave de TomTom (developer.tomtom.com)") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (!locationGranted) {
+                OutlinedButton(onClick = {
+                    locationLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                }) { Text("Dar permiso de ubicación") }
+            } else if (!backgroundGranted) {
+                Text(
+                    "Para avisar con la pantalla apagada, Android pide ubicación \"todo el tiempo\".",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Tech.TextDim,
+                )
+                OutlinedButton(onClick = { backgroundLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) }) {
+                    Text("Permitir ubicación todo el tiempo")
+                }
+            } else {
+                Text("Ubicación permitida.", style = MaterialTheme.typography.bodySmall, color = Tech.Cyan)
+            }
+            OutlinedButton(onClick = {
+                testResult = "Probando…"
+                Radio.testTraffic { testResult = it }
+            }) { Text("Probar tráfico aquí") }
+            testResult?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Tech.TextMain) }
+        }
+    }
+}
+
+@Composable
 private fun SettingsForm(
     initial: DjSettings,
     testStatus: String?,
@@ -461,6 +634,8 @@ private fun SettingsForm(
         BluetoothSection(draft) { t -> edit(t) }
 
         NotificationsSection(draft) { t -> edit(t) }
+
+        RideSection(draft) { t -> edit(t) }
 
         SectionCard("BIBLIOTECA") {
             SwitchRow(
