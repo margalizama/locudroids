@@ -16,6 +16,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        com.locudroids.app.player.Radio.start(applicationContext)
         setContent {
             LocudroidsTheme {
                 LocudroidsApp(viewModel)

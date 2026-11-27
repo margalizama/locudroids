@@ -17,6 +17,9 @@ class AppData private constructor(context: Context) {
     val analysis = AnalysisRepository(File(dir, "analysis.json"), io)
     val analyzer = AnalysisRunner(context.applicationContext, analysis, io)
 
+    /** Un solo director de voz para todo el proceso: la voz local carga un modelo grande y no conviene duplicarlo. */
+    val voice: com.locudroids.app.player.VoiceDirector by lazy { com.locudroids.app.player.VoiceDirector(context.applicationContext) }
+
     companion object {
         @Volatile
         private var instance: AppData? = null

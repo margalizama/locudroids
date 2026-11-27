@@ -245,6 +245,102 @@ private fun VoicePicker(current: String, onSelect: (String) -> Unit) {
 }
 
 @Composable
+private fun NotificationsSection(draft: DjSettings, edit: ((DjSettings) -> DjSettings) -> Unit) {
+    val context = LocalContext.current
+    fun hasAccess() = androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+
+    var access by remember { mutableStateOf(hasAccess()) }
+    LifecycleResumeEffect(Unit) {
+        access = hasAccess()
+        onPauseOrDispose { }
+    }
+    var pickNotif by remember { mutableStateOf(false) }
+    var pickExt by remember { mutableStateOf(false) }
+
+    SectionCard("NOTIFICACIONES Y OTROS REPRODUCTORES") {
+        if (!access && (draft.notifEnabled || draft.extEnabled)) {
+            Text(
+                "Para esto Android pide el permiso \"Acceso a notificaciones\". Como la app no viene de Play Store, " +
+                    "primero entra a Info de la app, toca ⋮ y elige \"Permitir ajustes restringidos\"; luego activa Locudroids en la lista.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Tech.TextDim,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    context.startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }) { Text("Info de la app") }
+                OutlinedButton(onClick = {
+                    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }) { Text("Dar acceso") }
+            }
+        } else if (access) {
+            Text("Acceso a notificaciones concedido.", style = MaterialTheme.typography.bodySmall, color = Tech.Cyan)
+        }
+
+        SwitchRow(
+            "Leer notificaciones",
+            "El locutor las lee como un flash informativo y baja la música mientras habla",
+            draft.notifEnabled,
+        ) { v -> edit { it.copy(notifEnabled = v) } }
+        if (draft.notifEnabled) {
+            OutlinedButton(onClick = { pickNotif = true }) { Text("Elegir apps (${draft.notifApps.size})") }
+            SwitchRow(
+                "Solo con audífonos o Bluetooth",
+                "Para que tus mensajes no suenen en la bocina del teléfono",
+                draft.notifOnlyHeadset,
+            ) { v -> edit { it.copy(notifOnlyHeadset = v) } }
+            SwitchRow(
+                "Usar la voz de Gemini",
+                "Suena mejor, pero el texto de tus mensajes se envía a Google. Apagado: voz local, el texto no sale del teléfono",
+                draft.notifUseGemini,
+            ) { v -> edit { it.copy(notifUseGemini = v) } }
+        }
+
+        HorizontalDivider(color = Tech.GlassBorder)
+
+        SwitchRow(
+            "Locutores en otros reproductores",
+            "Comentan la canción que suena en Spotify (u otra app) al cambiar de tema. No mezclan ni analizan su audio",
+            draft.extEnabled,
+        ) { v ->
+            edit {
+                val apps = if (v && it.extApps.isEmpty()) setOf("com.spotify.music") else it.extApps
+                it.copy(extEnabled = v, extApps = apps)
+            }
+        }
+        if (draft.extEnabled) {
+            OutlinedButton(onClick = { pickExt = true }) { Text("Elegir reproductores (${draft.extApps.size})") }
+        }
+    }
+
+    if (pickNotif) {
+        AppPickerDialog(
+            title = "Leer notificaciones de…",
+            selected = draft.notifApps,
+            onDone = { chosen ->
+                edit { it.copy(notifApps = chosen) }
+                pickNotif = false
+            },
+            onDismiss = { pickNotif = false },
+        )
+    }
+    if (pickExt) {
+        AppPickerDialog(
+            title = "Comentar canciones de…",
+            selected = draft.extApps,
+            onDone = { chosen ->
+                edit { it.copy(extApps = chosen) }
+                pickExt = false
+            },
+            onDismiss = { pickExt = false },
+        )
+    }
+}
+
+@Composable
 private fun SettingsForm(
     initial: DjSettings,
     testStatus: String?,
@@ -363,6 +459,8 @@ private fun SettingsForm(
         }
 
         BluetoothSection(draft) { t -> edit(t) }
+
+        NotificationsSection(draft) { t -> edit(t) }
 
         SectionCard("BIBLIOTECA") {
             SwitchRow(

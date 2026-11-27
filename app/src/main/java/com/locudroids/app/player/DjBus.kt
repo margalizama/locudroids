@@ -27,11 +27,19 @@ object DjBus {
     private val _voiceInfo = MutableStateFlow<String?>(null)
     val voiceInfo: StateFlow<String?> = _voiceInfo.asStateFlow()
 
+    /** true mientras se lee un aviso (notificación, tráfico, comentario sobre otro reproductor). */
+    private val _flashing = MutableStateFlow(false)
+    val flashing: StateFlow<Boolean> = _flashing.asStateFlow()
+
     private val _skip = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val skip: SharedFlow<Unit> = _skip.asSharedFlow()
 
     fun setSpeaking(value: Boolean) {
         _speaking.value = value
+    }
+
+    fun setFlashing(value: Boolean) {
+        _flashing.value = value
     }
 
     fun setLine(value: String?) {

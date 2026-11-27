@@ -55,6 +55,18 @@ data class DjSettings(
     /** Analizar la biblioteca (ánimo y ritmo) en segundo plano al abrir la app. */
     val autoAnalyze: Boolean = true,
 
+    /** Leer en voz alta las notificaciones de las apps de [notifApps]. */
+    val notifEnabled: Boolean = false,
+    val notifApps: Set<String> = emptySet(),
+    /** Solo leerlas si el audio sale por audífonos o Bluetooth (no por la bocina del teléfono). */
+    val notifOnlyHeadset: Boolean = true,
+    /** Usar la voz de Gemini para las notificaciones (el texto de tus mensajes se enviaría a Google). */
+    val notifUseGemini: Boolean = false,
+
+    /** Que los locutores comenten las canciones de otros reproductores (Spotify...) de [extApps]. */
+    val extEnabled: Boolean = false,
+    val extApps: Set<String> = emptySet(),
+
     val announcers: List<Announcer> = Announcer.defaults(),
 ) {
     companion object {
@@ -91,6 +103,12 @@ class SettingsRepository(private val context: Context) {
         val btAutoPlay = booleanPreferencesKey("bt_auto_play")
         val btDevices = stringSetPreferencesKey("bt_devices")
         val mixSeconds = intPreferencesKey("mix_seconds")
+        val notifEnabled = booleanPreferencesKey("notif_enabled")
+        val notifApps = stringSetPreferencesKey("notif_apps")
+        val notifOnlyHeadset = booleanPreferencesKey("notif_only_headset")
+        val notifUseGemini = booleanPreferencesKey("notif_use_gemini")
+        val extEnabled = booleanPreferencesKey("ext_enabled")
+        val extApps = stringSetPreferencesKey("ext_apps")
 
         /** Ajuste de la versión anterior (1-3): se migra a [level]. */
         val legacyIntensity = intPreferencesKey("dj_intensity")
@@ -130,6 +148,12 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.btAutoPlay] = s.btAutoPlay
             prefs[Keys.btDevices] = s.btDevices
             prefs[Keys.mixSeconds] = s.mixSeconds
+            prefs[Keys.notifEnabled] = s.notifEnabled
+            prefs[Keys.notifApps] = s.notifApps
+            prefs[Keys.notifOnlyHeadset] = s.notifOnlyHeadset
+            prefs[Keys.notifUseGemini] = s.notifUseGemini
+            prefs[Keys.extEnabled] = s.extEnabled
+            prefs[Keys.extApps] = s.extApps
             s.announcers.take(ANNOUNCERS).forEachIndexed { i, a ->
                 prefs[Keys.announcerName[i]] = a.name
                 prefs[Keys.announcerVoice[i]] = a.voice
@@ -169,6 +193,12 @@ class SettingsRepository(private val context: Context) {
             btDevices = this[Keys.btDevices] ?: d.btDevices,
             mixMode = (this[Keys.mixMode] ?: d.mixMode).coerceIn(DjSettings.MIX_OFF, DjSettings.MIX_BEAT),
             mixSeconds = (this[Keys.mixSeconds] ?: d.mixSeconds).coerceIn(2, 12),
+            notifEnabled = this[Keys.notifEnabled] ?: d.notifEnabled,
+            notifApps = this[Keys.notifApps] ?: d.notifApps,
+            notifOnlyHeadset = this[Keys.notifOnlyHeadset] ?: d.notifOnlyHeadset,
+            notifUseGemini = this[Keys.notifUseGemini] ?: d.notifUseGemini,
+            extEnabled = this[Keys.extEnabled] ?: d.extEnabled,
+            extApps = this[Keys.extApps] ?: d.extApps,
             announcers = d.announcers.mapIndexed { i, def ->
                 Announcer(
                     name = this[Keys.announcerName[i]] ?: def.name,

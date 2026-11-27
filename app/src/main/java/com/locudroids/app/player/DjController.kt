@@ -40,8 +40,8 @@ class DjController(
     private val settingsRepo: SettingsRepository,
 ) {
     private val writer = ShowWriter()
-    private val director = VoiceDirector(context.applicationContext)
     private val data = com.locudroids.app.data.AppData.get(context.applicationContext)
+    private val director = data.voice
 
     @Volatile
     private var settings = DjSettings()
@@ -179,7 +179,6 @@ class DjController(
         cur?.cancel()
         prefetched.values.forEach { it.cancel() }
         prefetched.clear()
-        director.shutdown()
     }
 
     // ---------------------------------------------------------------- preparación anticipada
@@ -205,7 +204,7 @@ class DjController(
 
     private fun tick() {
         val p = cur ?: return
-        if (!settings.djEnabled || speaking || !player.isPlaying) return
+        if (!settings.djEnabled || speaking || !player.isPlaying || DjBus.flashing.value) return
 
         val pos = player.currentPosition
         val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: durationOf(p.item) ?: 0L
