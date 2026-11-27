@@ -46,7 +46,9 @@ object WebDavParser {
     fun absolute(requestUrl: String, href: String): String {
         if (href.startsWith("http://") || href.startsWith("https://")) return href
         val origin = Regex("^[a-zA-Z]+://[^/]+").find(requestUrl)?.value ?: return href
-        return if (href.startsWith("/")) origin + href else requestUrl.substringBeforeLast('/') + "/" + href
+        if (href.startsWith("/")) return origin + href
+        val base = if (requestUrl.endsWith("/")) requestUrl else requestUrl.substringBeforeLast('/') + "/"
+        return base + href
     }
 }
 
@@ -58,8 +60,8 @@ object HtmlIndexParser {
         val dir = if (pageUrl.endsWith("/")) pageUrl else "$pageUrl/"
         val out = LinkedHashMap<String, NetEntry>()
         for (m in LINK.findAll(html)) {
-            val href = m.groupValues[1].trim().replace(" ", "%20")
-            if (href.isEmpty() || href.startsWith("#") || href.startsWith("?") || href.contains('?') ||
+            val href = m.groupValues[1].trim().replace(" ", "%20").removePrefix("./")
+            if (href.isEmpty() || href.startsWith("../") || href.contains("/../") || href.startsWith("#") || href.startsWith("?") || href.contains('?') ||
                 href.startsWith("mailto:") || href.startsWith("javascript:")
             ) continue
             val url = WebDavParser.absolute(dir, href)
