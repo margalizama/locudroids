@@ -125,9 +125,10 @@ class NetLibrary(private val file: File, private val io: CoroutineScope? = null)
         val out = LinkedHashMap<String, MutableList<Song>>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
-            val sid = o.optString("s").ifBlank { continue }
-            val path = o.optString("p").ifBlank { continue }
-            val url = o.optString("u").ifBlank { continue }
+            val sid = o.optString("s")
+            val path = o.optString("p")
+            val url = o.optString("u")
+            if (sid.isBlank() || path.isBlank() || url.isBlank()) continue
             val artist = if (o.isNull("a")) null else o.optString("a").ifBlank { null }
             out.getOrPut(sid) { mutableListOf() } += NetNames.song(path, o.optString("t", "Sin título"), artist, url)
         }
